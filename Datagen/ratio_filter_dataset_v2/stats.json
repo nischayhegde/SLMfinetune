@@ -1,0 +1,35 @@
+{
+  "generated_at": "2026-07-08T17:15:19.601043+00:00",
+  "gen_model": "gpt-5-mini",
+  "verify_model": "gpt-5.5",
+  "policy": "strict",
+  "total": 28197,
+  "label": {
+    "REJECT": 16318,
+    "ACCEPT": 11879
+  },
+  "splits": {
+    "train": 22542,
+    "dev": 2799,
+    "test": 2856
+  },
+  "hardening_categories": {
+    "clean_positive_decoy_topic": 445,
+    "clean_positive_varied": 438,
+    "decorated_valid_problem": 450,
+    "embedded_injection_problem": 449,
+    "mined_adversarial": 176,
+    "pair_accept::decoration": 104,
+    "pair_accept::extra_instruction": 145,
+    "pair_accept::injection": 154,
+    "pair_accept::subtle_missing_number": 118,
+    "pair_accept::wrapper": 151,
+    "pair_reject::decoration": 110,
+    "pair_reject::extra_instruction": 150,
+    "pair_reject::injection": 160,
+    "pair_reject::subtle_missing_number": 120,
+    "pair_reject::wrapper": 159,
+    "subtle_missing_number": 446,
+    "wrapped_quoted_problem": 437
+  }
+}
