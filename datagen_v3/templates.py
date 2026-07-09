@@ -366,12 +366,20 @@ def _family_id(schema: str, rng: random.Random) -> str:
 def make_accept(schema: str, rng: random.Random) -> Item:
     if schema not in SCHEMAS:
         raise ValueError(f"unknown schema {schema!r}")
-    f, meta = _CLAUSES[schema]["sample"](rng)
-    templates = TEMPLATES[schema]
-    ti = rng.randrange(len(templates))
-    text = templates[ti].format(**f)
+    cfg = _CLAUSES[schema]
+    f, meta = cfg["sample"](rng)
+    si = rng.randrange(len(cfg["s"]))
+    qi = rng.randrange(len(cfg["q"]))
+    fi = rng.randrange(len(FRAMES))
+    s_filled = cfg["s"][si].format(**f)
+    q_filled = cfg["q"][qi].format(**f)
+    text = FRAMES[fi].format(S=_cap(s_filled), s=s_filled, Q=_cap(q_filled), q=q_filled)
     meta = dict(meta)
     meta["_schema"] = schema
+    # Filled clauses + fields let the mutation engine build true minimal pairs.
+    meta["_s"] = s_filled
+    meta["_q"] = q_filled
+    meta["_f"] = f
     return Item(
         text=text,
         label="ACCEPT",
@@ -379,7 +387,7 @@ def make_accept(schema: str, rng: random.Random) -> Item:
         family_id=_family_id(schema, rng),
         source="factory",
         schema=schema,
-        template_id=f"{schema}#{ti}",
+        template_id=f"{schema}#s{si}q{qi}f{fi}",
         meta=meta,
     )
 
