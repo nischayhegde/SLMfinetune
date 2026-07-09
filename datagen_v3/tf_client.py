@@ -107,26 +107,38 @@ def _select_from(available: list[str]) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 @dataclass
 class CostMeter:
-    calls: int = 0
+    """Gross vs actual cost.
+
+    ``total_usd`` counts every call (network + cache hits) at estimated prices —
+    this is the cache-independent basis for the full-run extrapolation. ``actual_usd``
+    counts only real network calls (what this run actually spent).
+    """
+    calls: int = 0                # network calls only
     prompt_tokens: int = 0
     completion_tokens: int = 0
-    total_usd: float = 0.0
+    total_usd: float = 0.0        # gross estimate (network + cached)
+    actual_usd: float = 0.0       # real spend (network only)
     cache_hits: int = 0
     by_model: dict[str, int] = field(default_factory=dict)
 
-    def add(self, prompt_tokens: int, completion_tokens: int, model: str) -> None:
+    def add(self, prompt_tokens: int, completion_tokens: int, model: str,
+            cached: bool = False) -> None:
         p_in, p_out = config.PRICE_PER_MTOK.get(model, config.DEFAULT_PRICE_PER_MTOK)
-        self.calls += 1
-        self.prompt_tokens += prompt_tokens
-        self.completion_tokens += completion_tokens
-        self.total_usd += (prompt_tokens / 1e6) * p_in + (completion_tokens / 1e6) * p_out
-        self.by_model[model] = self.by_model.get(model, 0) + 1
+        usd = (prompt_tokens / 1e6) * p_in + (completion_tokens / 1e6) * p_out
+        self.total_usd += usd
+        if not cached:
+            self.calls += 1
+            self.prompt_tokens += prompt_tokens
+            self.completion_tokens += completion_tokens
+            self.actual_usd += usd
+            self.by_model[model] = self.by_model.get(model, 0) + 1
 
     def summary(self) -> str:
         return (
-            f"calls={self.calls} cache_hits={self.cache_hits} "
+            f"net_calls={self.calls} cache_hits={self.cache_hits} "
             f"tok_in={self.prompt_tokens} tok_out={self.completion_tokens} "
-            f"est_usd=${self.total_usd:.4f} by_model={self.by_model}"
+            f"est_usd(gross)=${self.total_usd:.4f} actual_usd=${self.actual_usd:.4f} "
+            f"by_model={self.by_model}"
         )
 
 
@@ -200,7 +212,13 @@ class TFClient:
         cache_file = self.cache_dir / f"{key}.json"
         if cache_file.exists():
             self.cost.cache_hits += 1
-            return json.loads(cache_file.read_text(encoding="utf-8"))["content"]
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            # Count the cached call at its estimated cost so the meter/extrapolation
+            # stays accurate regardless of caching (the FULL run won't be cached).
+            u = cached.get("usage")
+            if u:
+                self.cost.add(u["in"], u["out"], model, cached=True)
+            return cached["content"]
 
         last_exc: Exception | None = None
         for attempt in range(self.max_retries):
@@ -213,10 +231,13 @@ class TFClient:
                 resp = self._client.chat.completions.create(**kwargs)
                 content = resp.choices[0].message.content or ""
                 u = resp.usage
+                usage = None
                 if u is not None:
                     self.cost.add(u.prompt_tokens, u.completion_tokens, model)
-                cache_file.write_text(json.dumps({"content": content}, ensure_ascii=False),
-                                      encoding="utf-8")
+                    usage = {"in": u.prompt_tokens, "out": u.completion_tokens}
+                cache_file.write_text(
+                    json.dumps({"content": content, "usage": usage}, ensure_ascii=False),
+                    encoding="utf-8")
                 return content
             except _TRANSIENT as e:
                 last_exc = e

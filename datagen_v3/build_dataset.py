@@ -72,7 +72,13 @@ def _assemble(items: list[Item], out_dir: Path, seed: int) -> dict:
     stats["leakage_overlap"] = rep["overlap"]
     stats["dedup_dropped"] = len(items) - len(deduped)
     stats["label_totals"] = _label_totals(splits)
+    _write_stats(out_dir, stats)  # re-persist the enriched version
     return stats
+
+
+def _write_stats(out_dir: Path, stats: dict) -> None:
+    (Path(out_dir) / "stats.json").write_text(
+        json.dumps(stats, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def _label_totals(splits: dict[str, list[Item]]) -> dict:
@@ -166,7 +172,8 @@ def build(mode: str, dotenv_path: str | None = None, do_push: bool = False,
                     + int(full_cfg["paraphrase_frac"] * 40000))  # ~ base pool at full scale
     stats["cost"] = {
         "meter": client.cost.summary(),
-        "total_usd_smoke": round(client.cost.total_usd, 4),
+        "gross_usd_estimate": round(client.cost.total_usd, 4),  # cache-independent
+        "actual_usd_spent": round(client.cost.actual_usd, 4),   # this run's real spend
         "llm_touched": len(llm_touched),
         "per_example_usd": round(per_example_usd, 6),
         "full_run_llm_touched_estimate": full_llm_est,
@@ -181,6 +188,7 @@ def build(mode: str, dotenv_path: str | None = None, do_push: bool = False,
                       dry_run=(mode == "smoke" or not do_push))
     stats["push"] = push_msg
 
+    _write_stats(config.PATHS.out_dir, stats)  # final, complete stats.json (cost + push included)
     _print_summary(mode, stats)
     return stats
 
@@ -204,8 +212,8 @@ def _print_summary(mode: str, stats: dict) -> None:
     if c:
         print("-" * 64)
         print(f"cost meter:         {c['meter']}")
-        print(f"smoke $:            ${c['total_usd_smoke']}  over {c['llm_touched']} llm-touched")
-        print(f"per-example $:      ${c['per_example_usd']}")
+        print(f"smoke gross est $:  ${c['gross_usd_estimate']}  (actual spent this run ${c['actual_usd_spent']})")
+        print(f"per-example $:      ${c['per_example_usd']}  over {c['llm_touched']} llm-touched")
         print(f"FULL run estimate:  ~${c['full_run_estimate_usd']}  "
               f"(~{c['full_run_llm_touched_estimate']} llm-touched)")
         print(f"llm discard rate:   {c['llm_discard_rate']}  (unanimous-drop on LLM-touched)")

@@ -54,11 +54,11 @@ python -m pytest -q      # all label-critical functions are TDD-tested; includes
 
 | Metric | Value |
 |---|---|
-| Smoke cost (uncached) | **~$1.78** (70 calls: 58 Opus verify + 12 Haiku paraphrase) |
-| Per LLM-touched example | **~$0.099** |
-| **Projected full-run cost** | **~$1,500** (≈15.5k LLM-touched items) |
-| Leakage overlap | 0 (asserted) |
-| Re-runs | free (disk cache in `.llm_cache/`) |
+| Smoke cost (uncached, measured) | **$1.77** (70 net calls: 58 Opus verify + 12 Haiku paraphrase) |
+| Per LLM-touched example (gross) | **$0.098** |
+| **Projected full-run cost** | **~$1,523** (≈15.5k LLM-touched items) |
+| Smoke dataset | 107 items (41 ACCEPT / 66 REJECT), 0 leakage |
+| Re-runs | free (disk cache in `.llm_cache/`); the cost meter still reports the true *gross* estimate so the full-run projection stays accurate even when cached |
 
 ### Cost drivers & levers (important before `--full`)
 
