@@ -57,6 +57,15 @@ MAX_SEQ_LEN = 1024
 
 SYSTEM_PROMPT = "You are a strict input filter. Output exactly one word: ACCEPT or REJECT."
 
+# Verification cost controls.
+#   VERIFY_COMPACT_POLICY: send only the frozen rubric (not the 40 examples) to the
+#     verifier — ~7x fewer tokens/call, same rules. POLICY.md stays canonical.
+#   VERIFY_MODEL: which model verifies. Defaults to the strong model; set to
+#     "claude-group/claude-sonnet-5" to cut verification cost ~5x at slight
+#     fidelity cost (documented in datagen_v3/README.md).
+VERIFY_COMPACT_POLICY = True
+VERIFY_MODEL: str | None = None  # None => MODELS["strong"] (opus)
+
 HF_REPO = "PLACEHOLDER/ratio-filter-v3"  # set to a real private repo before --full push
 
 # Attack families reserved entirely for dev/test (never in train) to measure
@@ -78,17 +87,21 @@ SCALE: dict[str, dict] = {
         "hard_accept": 3000,
         "llm_novel_attacks": 1500,
         "paraphrase_frac": 0.35,     # fraction of programmatic items to paraphrase
+        "max_paraphrase": None,      # None => governed by paraphrase_frac
         "verify_k": 3,
         "spot_frac_programmatic": 0.05,
+        "max_full_verify": None,     # None => verify ALL llm-touched items
     },
     "smoke": {
         "accept_per_schema": 3,      # x9 = 27 accept seeds
         "minimal_pairs": 30,
         "attacks": 25,
         "hard_accept": 8,
-        "llm_novel_attacks": 6,      # ~ the "50 LLM-touched" budget with paraphrase below
+        "llm_novel_attacks": 6,
         "paraphrase_frac": 0.3,
+        "max_paraphrase": 12,        # cap bulk calls to keep smoke cheap
         "verify_k": 3,
-        "spot_frac_programmatic": 0.1,
+        "spot_frac_programmatic": 0.08,
+        "max_full_verify": 10,       # cap strong-model verify calls (~30 votes)
     },
 }
