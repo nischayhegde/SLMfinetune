@@ -1,2 +1,15 @@
 colab_bundle/
 .colab_bundle_staging/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.llm_cache/
+dataset_v3/
+*.egg-info/
