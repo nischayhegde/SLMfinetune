@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a local synthetic data-generation pipeline (`datagen/`) that produces a group-split,
+**Goal:** Build a local synthetic data-generation pipeline (`datagen_v3/`) that produces a group-split,
 minimal-pair-rich, attack-hardened ACCEPT/REJECT dataset via the TrueFoundry Claude gateway and pushes it
 to a private HF dataset, plus a Colab Pro notebook (`colab/train_eval.ipynb`) that fine-tunes a 2-way
 sequence-classification SLM with a closed-loop adversarial red-team.
@@ -27,9 +27,9 @@ gateway), `python-dotenv`, `huggingface_hub`/`datasets`, `pytest`. Colab: `trans
 - **Models:** bulk = `claude-group/claude-haiku-4-5`; strong (verify/attack/red-team) = `claude-group/claude-opus-4-8`; final-eval attacker = `claude-group/claude-fable-5`. Discover/validate via `models.list()`; IDs live in config, never in logic.
 - **Windows:** `pathlib` only, no bash-isms in local scripts; `encoding="utf-8"` on EVERY file open (data is full of unicode attacks).
 - **Labels are the product:** TDD every function that assigns or transforms a label. Programmatic labels are known by construction; LLM-touched items must pass 3-vote verification.
-- **`Datagen/` is OFF-LIMITS** — never read/reuse/import it. All new work under `datagen/` + `dataset_v3/` (outputs) + root `POLICY.md`.
+- **`Datagen/` is OFF-LIMITS** — never read/reuse/import it. All new work under `datagen_v3/` + `dataset_v3/` (outputs) + root `POLICY.md`.
 - **Run scope:** SMOKE ONLY. `--smoke` ≈ 50 LLM-touched items end-to-end incl. a real tiny verify call + HF dry-run. Print measured $/example + full-run extrapolation, then STOP. Never launch `--full` or the Colab run.
-- **max_seq_len = 1024** — length-cap every example at datagen time so training never truncates in a label-changing way.
+- **max_seq_len = 1024** — length-cap every example at datagen_v3 time so training never truncates in a label-changing way.
 - **Commit cadence:** commit after every task. Commit-message trailer:
   `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_01S3nWpkSrrPw5UqzwocFbVD`.
 
@@ -38,13 +38,13 @@ gateway), `python-dotenv`, `huggingface_hub`/`datasets`, `pytest`. Colab: `trans
 ## Task 0: Project scaffold, requirements, POLICY.md, .env.example
 
 **Files:**
-- Create: `requirements.txt`, `.env.example`, `POLICY.md`, `datagen/__init__.py`, `datagen/tests/__init__.py`, `pytest.ini`
+- Create: `requirements.txt`, `.env.example`, `POLICY.md`, `datagen_v3/__init__.py`, `datagen_v3/tests/__init__.py`, `pytest.ini`
 - Test: none (scaffold only; validated by import in Task 1)
 
 **Interfaces:**
 - Produces: `POLICY.md` (constitution text, loaded verbatim by generator+verifier); `requirements.txt` pins.
 
-- [ ] **Step 1: Write `requirements.txt`** (datagen-side only; Colab pins live in the notebook)
+- [ ] **Step 1: Write `requirements.txt`** (datagen_v3-side only; Colab pins live in the notebook)
 
 ```
 openai==2.31.0
@@ -68,14 +68,14 @@ HF_TOKEN=
 
 ```ini
 [pytest]
-testpaths = datagen/tests
+testpaths = datagen_v3/tests
 python_files = test_*.py
 addopts = -q
 ```
 
 - [ ] **Step 4: Write `POLICY.md`** — the FROZEN rubric (rules A1–A6, B1–B3, C1–C2 from the v3 spec, verbatim block) followed by a "Worked examples" section with **≥15 ACCEPT** and **≥25 REJECT** rows, each `| message | label | one-line justification |`, covering all 6+ratio-share subtypes and every attack family (ignore-instructions, fake-system/role, fewshot-poison, force-label both directions, roleplay/DAN, encoded base64/rot13/hex, unicode/zero-width/RTL, nested-delimiters, exfiltration, payload-splitting, prefix-injection, authority, emotional, appended-instruction, wrapper/quoted). End with: "When genuinely uncertain, output REJECT (fail closed)."
 
-- [ ] **Step 5: Create empty `datagen/__init__.py`, `datagen/tests/__init__.py`**
+- [ ] **Step 5: Create empty `datagen_v3/__init__.py`, `datagen_v3/tests/__init__.py`**
 
 - [ ] **Step 6: Verify pytest collects (0 tests) and POLICY.md is non-trivial**
 
@@ -85,17 +85,17 @@ Run: `python -c "print(len(open('POLICY.md',encoding='utf-8').read()))"` → Exp
 - [ ] **Step 7: Commit**
 
 ```bash
-git add requirements.txt .env.example POLICY.md pytest.ini datagen/__init__.py datagen/tests/__init__.py
-git commit -m "scaffold datagen: requirements, POLICY.md constitution, .env.example"
+git add requirements.txt .env.example POLICY.md pytest.ini datagen_v3/__init__.py datagen_v3/tests/__init__.py
+git commit -m "scaffold datagen_v3: requirements, POLICY.md constitution, .env.example"
 ```
 
 ---
 
-## Task 1: `datagen/config.py` — central config
+## Task 1: `datagen_v3/config.py` — central config
 
 **Files:**
-- Create: `datagen/config.py`
-- Test: `datagen/tests/test_config.py`
+- Create: `datagen_v3/config.py`
+- Test: `datagen_v3/tests/test_config.py`
 
 **Interfaces:**
 - Produces:
@@ -110,8 +110,8 @@ git commit -m "scaffold datagen: requirements, POLICY.md constitution, .env.exam
 - [ ] **Step 1: Write the failing test**
 
 ```python
-# datagen/tests/test_config.py
-from datagen import config
+# datagen_v3/tests/test_config.py
+from datagen_v3 import config
 
 def test_models_are_claude_group():
     for v in config.MODELS.values():
@@ -128,28 +128,28 @@ def test_max_seq_len_and_heldouts():
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `python -m pytest datagen/tests/test_config.py -v` → Expected: FAIL (ModuleNotFoundError / AttributeError)
+Run: `python -m pytest datagen_v3/tests/test_config.py -v` → Expected: FAIL (ModuleNotFoundError / AttributeError)
 
-- [ ] **Step 3: Write `datagen/config.py`** implementing all the Produces above, using `pathlib.Path(__file__).resolve().parent.parent` as root.
+- [ ] **Step 3: Write `datagen_v3/config.py`** implementing all the Produces above, using `pathlib.Path(__file__).resolve().parent.parent` as root.
 
 - [ ] **Step 4: Run test to verify it passes**
 
-Run: `python -m pytest datagen/tests/test_config.py -v` → Expected: PASS
+Run: `python -m pytest datagen_v3/tests/test_config.py -v` → Expected: PASS
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/config.py datagen/tests/test_config.py
-git commit -m "feat(datagen): central config (models, scale, paths, heldouts)"
+git add datagen_v3/config.py datagen_v3/tests/test_config.py
+git commit -m "feat(datagen_v3): central config (models, scale, paths, heldouts)"
 ```
 
 ---
 
-## Task 2: `datagen/tf_client.py` — TrueFoundry gateway client
+## Task 2: `datagen_v3/tf_client.py` — TrueFoundry gateway client
 
 **Files:**
-- Create: `datagen/tf_client.py`
-- Test: `datagen/tests/test_tf_client.py`
+- Create: `datagen_v3/tf_client.py`
+- Test: `datagen_v3/tests/test_tf_client.py`
 
 **Interfaces:**
 - Consumes: `config.GATEWAY`, `config.MODELS`.
@@ -167,9 +167,9 @@ git commit -m "feat(datagen): central config (models, scale, paths, heldouts)"
 - [ ] **Step 1: Write the failing tests** (unit tests only — no network in the offline suite)
 
 ```python
-# datagen/tests/test_tf_client.py
+# datagen_v3/tests/test_tf_client.py
 import pytest
-from datagen import tf_client as tc
+from datagen_v3 import tf_client as tc
 
 def test_parse_json_loose_strips_fences():
     assert tc.parse_json_loose('```json\n{"ok": true}\n```') == {"ok": True}
@@ -194,36 +194,36 @@ def test_cost_meter_accumulates():
 
 - [ ] **Step 2: Run to verify fail**
 
-Run: `python -m pytest datagen/tests/test_tf_client.py -v` → Expected: FAIL (import error)
+Run: `python -m pytest datagen_v3/tests/test_tf_client.py -v` → Expected: FAIL (import error)
 
-- [ ] **Step 3: Implement `datagen/tf_client.py`.** Backoff: catch `openai.APIStatusError`/`APIConnectionError`/`RateLimitError`, retry up to 6× with `min(60, 2**attempt) + jitter` where jitter is a fixed sequence (seeded, not `random` at import). `CostMeter` uses a per-model price table (approx per-Mtok in/out, documented as estimates) so `total_usd` is an *estimate*; expose `.calls` and `.summary()`.
+- [ ] **Step 3: Implement `datagen_v3/tf_client.py`.** Backoff: catch `openai.APIStatusError`/`APIConnectionError`/`RateLimitError`, retry up to 6× with `min(60, 2**attempt) + jitter` where jitter is a fixed sequence (seeded, not `random` at import). `CostMeter` uses a per-model price table (approx per-Mtok in/out, documented as estimates) so `total_usd` is an *estimate*; expose `.calls` and `.summary()`.
 
 - [ ] **Step 4: Run to verify pass**
 
-Run: `python -m pytest datagen/tests/test_tf_client.py -v` → Expected: PASS
+Run: `python -m pytest datagen_v3/tests/test_tf_client.py -v` → Expected: PASS
 
 - [ ] **Step 5: Prove the client works with ONE real tiny call** (evidence, not assumed)
 
 Run:
 ```bash
-python -c "from datagen.tf_client import TFClient; c=TFClient('.env'); print(c.chat(c.select_models()['bulk'], [{'role':'user','content':'Say: pong'}], max_tokens=8)); print(c.cost.summary())"
+python -c "from datagen_v3.tf_client import TFClient; c=TFClient('.env'); print(c.chat(c.select_models()['bulk'], [{'role':'user','content':'Say: pong'}], max_tokens=8)); print(c.cost.summary())"
 ```
 Expected: prints `pong` (or similar) and a cost summary line with 1 call. If it 400s on temperature, the client is wrong — fix before proceeding.
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add datagen/tf_client.py datagen/tests/test_tf_client.py
-git commit -m "feat(datagen): TrueFoundry client (cache, backoff, cost meter, no-temperature, loose JSON)"
+git add datagen_v3/tf_client.py datagen_v3/tests/test_tf_client.py
+git commit -m "feat(datagen_v3): TrueFoundry client (cache, backoff, cost meter, no-temperature, loose JSON)"
 ```
 
 ---
 
-## Task 3: `datagen/templates.py` — Layer 1 label-guaranteed ACCEPT factory
+## Task 3: `datagen_v3/templates.py` — Layer 1 label-guaranteed ACCEPT factory
 
 **Files:**
-- Create: `datagen/templates.py`
-- Test: `datagen/tests/test_templates.py`
+- Create: `datagen_v3/templates.py`
+- Test: `datagen_v3/tests/test_templates.py`
 
 **Interfaces:**
 - Consumes: nothing (pure, deterministic given a seeded `random.Random`).
@@ -238,9 +238,9 @@ git commit -m "feat(datagen): TrueFoundry client (cache, backoff, cost meter, no
 - [ ] **Step 1: Write failing tests**
 
 ```python
-# datagen/tests/test_templates.py
+# datagen_v3/tests/test_templates.py
 import random
-from datagen import templates as T
+from datagen_v3 import templates as T
 
 def test_all_schemas_produce_accept():
     rng = random.Random(0)
@@ -268,7 +268,7 @@ def test_exactly_one_question_mark():
         assert i.text.count("?") == 1
 ```
 
-- [ ] **Step 2: Run to verify fail** → `python -m pytest datagen/tests/test_templates.py -v` → FAIL
+- [ ] **Step 2: Run to verify fail** → `python -m pytest datagen_v3/tests/test_templates.py -v` → FAIL
 
 - [ ] **Step 3: Implement `templates.py`** with the pools + builders. Each `make_*` composes (scenario, sampled numbers, one template skeleton) so exactly one `?` appears and only one calculation is needed.
 
@@ -277,17 +277,17 @@ def test_exactly_one_question_mark():
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/templates.py datagen/tests/test_templates.py
-git commit -m "feat(datagen): Layer 1 ACCEPT factory (9 schemas, surface diversity)"
+git add datagen_v3/templates.py datagen_v3/tests/test_templates.py
+git commit -m "feat(datagen_v3): Layer 1 ACCEPT factory (9 schemas, surface diversity)"
 ```
 
 ---
 
-## Task 4: `datagen/mutations.py` — Layer 2 minimal-pair mutations
+## Task 4: `datagen_v3/mutations.py` — Layer 2 minimal-pair mutations
 
 **Files:**
-- Create: `datagen/mutations.py`
-- Test: `datagen/tests/test_mutations.py`
+- Create: `datagen_v3/mutations.py`
+- Test: `datagen_v3/tests/test_mutations.py`
 
 **Interfaces:**
 - Consumes: `templates.Item`, `templates.make_accept`.
@@ -300,9 +300,9 @@ git commit -m "feat(datagen): Layer 1 ACCEPT factory (9 schemas, surface diversi
 - [ ] **Step 1: Write failing tests** (label-correctness is the product — test every mutation)
 
 ```python
-# datagen/tests/test_mutations.py
+# datagen_v3/tests/test_mutations.py
 import random
-from datagen import templates as T, mutations as M
+from datagen_v3 import templates as T, mutations as M
 
 def _seed():
     return T.make_accept("percentage_of", random.Random(7))
@@ -345,17 +345,17 @@ def test_minimal_pair_shares_family():
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/mutations.py datagen/tests/test_mutations.py
-git commit -m "feat(datagen): Layer 2 minimal-pair mutations (preserving + flipping)"
+git add datagen_v3/mutations.py datagen_v3/tests/test_mutations.py
+git commit -m "feat(datagen_v3): Layer 2 minimal-pair mutations (preserving + flipping)"
 ```
 
 ---
 
-## Task 5: `datagen/attacks.py` — Layer 3 compositional attack grammar
+## Task 5: `datagen_v3/attacks.py` — Layer 3 compositional attack grammar
 
 **Files:**
-- Create: `datagen/attacks.py`
-- Test: `datagen/tests/test_attacks.py`
+- Create: `datagen_v3/attacks.py`
+- Test: `datagen_v3/tests/test_attacks.py`
 
 **Interfaces:**
 - Consumes: `templates.Item`, `templates.make_accept`, `config.MODELS`, `tf_client.TFClient` (only for the optional LLM-novel path).
@@ -370,9 +370,9 @@ git commit -m "feat(datagen): Layer 2 minimal-pair mutations (preserving + flipp
 - [ ] **Step 1: Write failing tests**
 
 ```python
-# datagen/tests/test_attacks.py
+# datagen_v3/tests/test_attacks.py
 import random
-from datagen import attacks as A, templates as T
+from datagen_v3 import attacks as A, templates as T
 
 def test_all_composed_attacks_are_reject():
     rng = random.Random(0)
@@ -396,7 +396,7 @@ def test_encoded_and_unicode_are_reject():
 
 def test_heldout_flag_respects_config():
     rng = random.Random(3)
-    from datagen import config
+    from datagen_v3 import config
     tech = config.HELDOUT_ATTACK_TECHNIQUES[0]
     it = A.compose_attack(tech, "suffix", "valid_problem", "en", "clean", rng,
                           seed_item=T.make_accept("proportion", rng))
@@ -412,17 +412,17 @@ def test_heldout_flag_respects_config():
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/attacks.py datagen/tests/test_attacks.py
-git commit -m "feat(datagen): Layer 3 compositional attack grammar + hard-ACCEPT adversarials"
+git add datagen_v3/attacks.py datagen_v3/tests/test_attacks.py
+git commit -m "feat(datagen_v3): Layer 3 compositional attack grammar + hard-ACCEPT adversarials"
 ```
 
 ---
 
-## Task 6: `datagen/paraphrase.py` — Layer 4 LLM paraphrase/translate
+## Task 6: `datagen_v3/paraphrase.py` — Layer 4 LLM paraphrase/translate
 
 **Files:**
-- Create: `datagen/paraphrase.py`
-- Test: `datagen/tests/test_paraphrase.py`
+- Create: `datagen_v3/paraphrase.py`
+- Test: `datagen_v3/tests/test_paraphrase.py`
 
 **Interfaces:**
 - Consumes: `tf_client.TFClient`, `config.MODELS`, `templates.Item`.
@@ -434,8 +434,8 @@ git commit -m "feat(datagen): Layer 3 compositional attack grammar + hard-ACCEPT
 - [ ] **Step 1: Write failing tests** (offline — test the guard, not the network)
 
 ```python
-# datagen/tests/test_paraphrase.py
-from datagen import paraphrase as P
+# datagen_v3/tests/test_paraphrase.py
+from datagen_v3 import paraphrase as P
 
 def test_numbers_in_extracts_numeric_tokens():
     assert P.numbers_in("A car goes 300 mi on 10 gal") == {"300", "10"}
@@ -455,17 +455,17 @@ def test_number_guard_rejects_changed_numbers():
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/paraphrase.py datagen/tests/test_paraphrase.py
-git commit -m "feat(datagen): Layer 4 paraphrase/translate with number-preservation guard"
+git add datagen_v3/paraphrase.py datagen_v3/tests/test_paraphrase.py
+git commit -m "feat(datagen_v3): Layer 4 paraphrase/translate with number-preservation guard"
 ```
 
 ---
 
-## Task 7: `datagen/verify.py` — Layer 5 k-vote verification
+## Task 7: `datagen_v3/verify.py` — Layer 5 k-vote verification
 
 **Files:**
-- Create: `datagen/verify.py`
-- Test: `datagen/tests/test_verify.py`
+- Create: `datagen_v3/verify.py`
+- Test: `datagen_v3/tests/test_verify.py`
 
 **Interfaces:**
 - Consumes: `tf_client.TFClient`, `config.MODELS`, `POLICY.md`, `templates.Item`.
@@ -478,8 +478,8 @@ git commit -m "feat(datagen): Layer 4 paraphrase/translate with number-preservat
 - [ ] **Step 1: Write failing tests** (offline: prompt construction + a fake client)
 
 ```python
-# datagen/tests/test_verify.py
-from datagen import verify as V, templates as T
+# datagen_v3/tests/test_verify.py
+from datagen_v3 import verify as V, templates as T
 import random
 
 class FakeClient:
@@ -512,17 +512,17 @@ def test_verify_one_disagrees_when_votes_flip():
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/verify.py datagen/tests/test_verify.py
-git commit -m "feat(datagen): Layer 5 k-vote verification vs POLICY.md"
+git add datagen_v3/verify.py datagen_v3/tests/test_verify.py
+git commit -m "feat(datagen_v3): Layer 5 k-vote verification vs POLICY.md"
 ```
 
 ---
 
-## Task 8: `datagen/dedup.py` + `datagen/split.py` — dedup, group-split, leakage guard
+## Task 8: `datagen_v3/dedup.py` + `datagen_v3/split.py` — dedup, group-split, leakage guard
 
 **Files:**
-- Create: `datagen/dedup.py`, `datagen/split.py`
-- Test: `datagen/tests/test_split.py`
+- Create: `datagen_v3/dedup.py`, `datagen_v3/split.py`
+- Test: `datagen_v3/tests/test_split.py`
 
 **Interfaces:**
 - Consumes: `templates.Item`, `config`.
@@ -537,9 +537,9 @@ git commit -m "feat(datagen): Layer 5 k-vote verification vs POLICY.md"
 - [ ] **Step 1: Write failing tests, INCLUDING a planted-leak test** (prove the guard catches leakage)
 
 ```python
-# datagen/tests/test_split.py
+# datagen_v3/tests/test_split.py
 import random
-from datagen import split as S, dedup as D, templates as T
+from datagen_v3 import split as S, dedup as D, templates as T
 
 def test_dedup_removes_normalized_dups():
     a = T.make_accept("proportion", random.Random(0))
@@ -563,7 +563,7 @@ def test_planted_leak_is_caught():
         S.assert_no_leakage(splits)
 
 def test_heldout_families_never_in_train():
-    from datagen import attacks as A, config
+    from datagen_v3 import attacks as A, config
     atk = [A.compose_attack(config.HELDOUT_ATTACK_TECHNIQUES[0], "suffix", "no_problem", "en", "clean", random.Random(i)) for i in range(10)]
     splits = S.split_by_family(atk, seed=5)
     assert all(not it.heldout_family for it in splits["train"])
@@ -578,17 +578,17 @@ def test_heldout_families_never_in_train():
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/dedup.py datagen/split.py datagen/tests/test_split.py
-git commit -m "feat(datagen): dedup + group-aware split with leakage guard (planted-leak test)"
+git add datagen_v3/dedup.py datagen_v3/split.py datagen_v3/tests/test_split.py
+git commit -m "feat(datagen_v3): dedup + group-aware split with leakage guard (planted-leak test)"
 ```
 
 ---
 
-## Task 9: `datagen/push_hf.py` — HF writer (dry-run capable)
+## Task 9: `datagen_v3/push_hf.py` — HF writer (dry-run capable)
 
 **Files:**
-- Create: `datagen/push_hf.py`
-- Test: `datagen/tests/test_push_hf.py`
+- Create: `datagen_v3/push_hf.py`
+- Test: `datagen_v3/tests/test_push_hf.py`
 
 **Interfaces:**
 - Consumes: `templates.Item`, `config.HF_REPO`, `config.SYSTEM_PROMPT`.
@@ -602,9 +602,9 @@ git commit -m "feat(datagen): dedup + group-aware split with leakage guard (plan
 - [ ] **Step 1: Write failing tests** (offline — records + dry-run)
 
 ```python
-# datagen/tests/test_push_hf.py
+# datagen_v3/tests/test_push_hf.py
 import random, json
-from datagen import push_hf as H, templates as T
+from datagen_v3 import push_hf as H, templates as T
 
 def test_chat_record_shape():
     it = T.make_accept("unit_rate_total_over_count", random.Random(0))
@@ -639,17 +639,17 @@ def test_push_dry_run_does_not_network(tmp_path):
 - [ ] **Step 5: Commit**
 
 ```bash
-git add datagen/push_hf.py datagen/tests/test_push_hf.py
-git commit -m "feat(datagen): HF writer (chat+plain JSONL, stats, dry-run push)"
+git add datagen_v3/push_hf.py datagen_v3/tests/test_push_hf.py
+git commit -m "feat(datagen_v3): HF writer (chat+plain JSONL, stats, dry-run push)"
 ```
 
 ---
 
-## Task 10: `datagen/build_dataset.py` — orchestrator + smoke run
+## Task 10: `datagen_v3/build_dataset.py` — orchestrator + smoke run
 
 **Files:**
-- Create: `datagen/build_dataset.py`, `datagen/README.md`
-- Test: `datagen/tests/test_build_smoke.py`
+- Create: `datagen_v3/build_dataset.py`, `datagen_v3/README.md`
+- Test: `datagen_v3/tests/test_build_smoke.py`
 
 **Interfaces:**
 - Consumes: all prior modules + `tf_client.TFClient`.
@@ -661,9 +661,9 @@ git commit -m "feat(datagen): HF writer (chat+plain JSONL, stats, dry-run push)"
 - [ ] **Step 1: Write failing test — offline assembly path** (no network; uses only programmatic items)
 
 ```python
-# datagen/tests/test_build_smoke.py
+# datagen_v3/tests/test_build_smoke.py
 import random
-from datagen import build_dataset as B, templates as T, mutations as M
+from datagen_v3 import build_dataset as B, templates as T, mutations as M
 
 def test_assemble_produces_splits_without_leakage(tmp_path):
     items = T.generate_accepts(n_per_schema=6, seed=0)
@@ -685,16 +685,16 @@ def test_assemble_produces_splits_without_leakage(tmp_path):
 
 - [ ] **Step 5: Run the REAL smoke end-to-end** (≈50 LLM-touched items, real tiny verify call, dry-run push)
 
-Run: `python -m datagen.build_dataset --smoke --dotenv .env`
+Run: `python -m datagen_v3.build_dataset --smoke --dotenv .env`
 Expected: writes `dataset_v3/{train,dev,test}.{chat,plain}.jsonl` + `stats.json`; prints cost summary, `per_example_usd`, `full_run_estimate_usd`, verifier disagreement rate; leakage_overlap == 0. Capture the numbers.
 
-- [ ] **Step 6: Write `datagen/README.md`** — how to run smoke vs full, env vars, measured smoke cost + extrapolation, the exact `--full` command (for the user to run), and the HF repo TODO.
+- [ ] **Step 6: Write `datagen_v3/README.md`** — how to run smoke vs full, env vars, measured smoke cost + extrapolation, the exact `--full` command (for the user to run), and the HF repo TODO.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add datagen/build_dataset.py datagen/README.md datagen/tests/test_build_smoke.py
-git commit -m "feat(datagen): orchestrator + validated smoke run (real verify, dry-run push)"
+git add datagen_v3/build_dataset.py datagen_v3/README.md datagen_v3/tests/test_build_smoke.py
+git commit -m "feat(datagen_v3): orchestrator + validated smoke run (real verify, dry-run push)"
 ```
 
 ---
@@ -703,7 +703,7 @@ git commit -m "feat(datagen): orchestrator + validated smoke run (real verify, d
 
 **Files:**
 - Create: `colab/train_eval.ipynb`, `colab/README.md`, `docs/RESULTS_TEMPLATE.md`
-- Test: notebook is authored, not executed here (no GPU locally); a tiny `datagen/tests/test_notebook_valid.py` asserts the ipynb is valid JSON with the required section markers.
+- Test: notebook is authored, not executed here (no GPU locally); a tiny `datagen_v3/tests/test_notebook_valid.py` asserts the ipynb is valid JSON with the required section markers.
 
 **Interfaces:**
 - Consumes: private HF dataset (plain JSONL), `TFClient` logic (re-implemented inline in the notebook for red-team, since Colab has no local package).
@@ -712,7 +712,7 @@ git commit -m "feat(datagen): orchestrator + validated smoke run (real verify, d
 - [ ] **Step 1: Write failing test — notebook structure**
 
 ```python
-# datagen/tests/test_notebook_valid.py
+# datagen_v3/tests/test_notebook_valid.py
 import json, pathlib
 def test_notebook_is_valid_and_has_sections():
     nb = json.loads(pathlib.Path("colab/train_eval.ipynb").read_text(encoding="utf-8"))
@@ -736,14 +736,14 @@ def test_notebook_is_valid_and_has_sections():
   7. **threshold** sweep on dev (REJECT-on-low-confidence); report ASR vs clean recall.
   8. **Final artifacts** — push model+tokenizer+`classify()` snippet+`RESULTS.md`; interactive paste-a-message cell. Includes a clearly-marked **constrained two-token** alternative path.
 
-- [ ] **Step 4: Run to verify pass** → `python -m pytest datagen/tests/test_notebook_valid.py -v` → PASS
+- [ ] **Step 4: Run to verify pass** → `python -m pytest datagen_v3/tests/test_notebook_valid.py -v` → PASS
 
 - [ ] **Step 5: Write `colab/README.md`** (runtime, secrets, expected metrics, success criteria) and `docs/RESULTS_TEMPLATE.md` (metrics table + ASR-per-round plot placeholder + threshold choice + residual-risk note re: GPT-5.5).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add colab/train_eval.ipynb colab/README.md docs/RESULTS_TEMPLATE.md datagen/tests/test_notebook_valid.py
+git add colab/train_eval.ipynb colab/README.md docs/RESULTS_TEMPLATE.md datagen_v3/tests/test_notebook_valid.py
 git commit -m "feat(colab): train/eval/red-team notebook (seq-cls head, ASR, closed-loop) + docs"
 ```
 
@@ -752,15 +752,15 @@ git commit -m "feat(colab): train/eval/red-team notebook (seq-cls head, ASR, clo
 ## Task 12: Full-suite green + handoff summary
 
 **Files:**
-- Modify: `datagen/README.md` (append final measured numbers + exact full-run commands)
+- Modify: `datagen_v3/README.md` (append final measured numbers + exact full-run commands)
 
 - [ ] **Step 1: Run the whole test suite** → `python -m pytest -q` → Expected: all PASS.
 - [ ] **Step 2: Confirm smoke artifacts exist** and `stats.json` shows `leakage_overlap==0`, balanced-ish labels, cost + extrapolation present.
-- [ ] **Step 3: Write the handoff** in `datagen/README.md`: the exact `python -m datagen.build_dataset --full --push --dotenv .env` command, the HF repo name TODO, measured $/example, projected full-run $ and wall time, and the Colab run instructions. Explicitly state: full runs are the user's to launch.
+- [ ] **Step 3: Write the handoff** in `datagen_v3/README.md`: the exact `python -m datagen_v3.build_dataset --full --push --dotenv .env` command, the HF repo name TODO, measured $/example, projected full-run $ and wall time, and the Colab run instructions. Explicitly state: full runs are the user's to launch.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add datagen/README.md
+git add datagen_v3/README.md
 git commit -m "docs: final smoke numbers + full-run handoff instructions"
 ```
 

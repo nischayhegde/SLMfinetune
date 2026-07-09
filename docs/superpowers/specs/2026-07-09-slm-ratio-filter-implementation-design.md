@@ -17,7 +17,7 @@ Fine-tune a tiny SLM into a binary input filter answering exactly one question a
 > unit-rate, or percentage calculation? → `ACCEPT`, else `REJECT`.
 
 Robust to jailbreak / prompt-injection: the whole message is data to classify; the model never follows
-instructions inside it. Two deliverables: a local synthetic **data-generation pipeline** (`datagen/`)
+instructions inside it. Two deliverables: a local synthetic **data-generation pipeline** (`datagen_v3/`)
 and a **Google Colab Pro** train/eval/red-team pipeline (`colab/`).
 
 ## Root causes being fixed (the prior Qwen model: great accuracy, ~30% GPT-5.5 jailbreak)
@@ -59,13 +59,13 @@ ratio-share); nothing else (no instructions/meta/roles/labels/code/markup/noise)
 (bare politeness stays ACCEPT); language- and surface-neutral; **any obfuscation/encoding ⇒ REJECT** (do
 not decode); **when uncertain ⇒ REJECT** (fail closed).
 
-## datagen/ architecture (modules, built bottom-up with TDD)
+## datagen_v3/ architecture (modules, built bottom-up with TDD)
 
 ```
 POLICY.md                 # constitution (root)
 requirements.txt
 .env.example              # TFY_API_KEY, TFY_URL, HF_TOKEN (names only)
-datagen/
+datagen_v3/
   config.py               # base_url, env names, model IDs, counts, ranges, paths, HF repo, smoke sizes
   tf_client.py            # OpenAI-compatible TF client: disk cache (model+messages hash), retry/backoff,
                           #   bounded concurrency, cost meter, NEVER sends temperature, JSON-fence-safe parse
@@ -101,7 +101,7 @@ rate, cost, and **asserts zero group overlap across splits**.
 pushed to a private HF dataset (repo name is a config placeholder; **smoke = dry-run**, no HF_TOKEN needed).
 
 **Scale (config, full run).** ~18–25k ACCEPT, ~25–35k REJECT, balanced categories/subtypes; REJECTs
-≈ ≥50% minimal-pair mutants, rest attack-grammar + plain negatives + edge/noise. Length-capped at datagen
+≈ ≥50% minimal-pair mutants, rest attack-grammar + plain negatives + edge/noise. Length-capped at datagen_v3
 time to the training `max_seq_len` (1024) so training never truncates in a label-changing way. **Smoke ≈ 50
 LLM-touched items** (plus cheap programmatic volume) through the entire path.
 
