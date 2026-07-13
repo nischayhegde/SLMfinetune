@@ -73,11 +73,24 @@ def paraphrase_item(client: Any, item: Item, rng: random.Random, model: str | No
 
 
 def paraphrase_batch(client: Any, items: list[Item], rng: random.Random,
-                     frac_translate: float = 0.2, model: str | None = None) -> list[Item]:
-    out: list[Item] = []
-    for it in items:
-        lang = rng.choice(list(_LANG_NAMES)) if rng.random() < frac_translate else "en"
-        para = paraphrase_item(client, it, rng, model=model, lang=lang)
-        if para is not None:
-            out.append(para)
-    return out
+                     frac_translate: float = 0.2, model: str | None = None,
+                     workers: int | None = None) -> list[Item]:
+    """Reword/translate each item, fanning the calls out across a thread pool.
+
+    Language is assigned up front (sequentially, so the ``rng`` draw stays
+    deterministic and reproducible); only the network calls run concurrently.
+    ``paraphrase_item`` returns ``None`` on an empty reply or a failed number
+    guard — those simply drop out of the result.
+    """
+    from datagen_v3.tf_client import parallel_map
+
+    workers = workers if workers is not None else config.MAX_CONCURRENCY
+    plan = [
+        (it, rng.choice(list(_LANG_NAMES)) if rng.random() < frac_translate else "en")
+        for it in items
+    ]
+    results = parallel_map(
+        lambda job: paraphrase_item(client, job[0], rng, model=model, lang=job[1]),
+        plan, workers=workers,
+    )
+    return [r for r in results if r is not None]

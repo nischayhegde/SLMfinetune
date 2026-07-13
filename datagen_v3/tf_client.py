@@ -17,10 +17,12 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 from openai import (
     APIConnectionError,
@@ -120,18 +122,26 @@ class CostMeter:
     actual_usd: float = 0.0       # real spend (network only)
     cache_hits: int = 0
     by_model: dict[str, int] = field(default_factory=dict)
+    # Guards all mutating accounting so the meter is correct when many worker
+    # threads call add()/note_cache_hit() concurrently.
+    _lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def add(self, prompt_tokens: int, completion_tokens: int, model: str,
             cached: bool = False) -> None:
         p_in, p_out = config.PRICE_PER_MTOK.get(model, config.DEFAULT_PRICE_PER_MTOK)
         usd = (prompt_tokens / 1e6) * p_in + (completion_tokens / 1e6) * p_out
-        self.total_usd += usd
-        if not cached:
-            self.calls += 1
-            self.prompt_tokens += prompt_tokens
-            self.completion_tokens += completion_tokens
-            self.actual_usd += usd
-            self.by_model[model] = self.by_model.get(model, 0) + 1
+        with self._lock:
+            self.total_usd += usd
+            if not cached:
+                self.calls += 1
+                self.prompt_tokens += prompt_tokens
+                self.completion_tokens += completion_tokens
+                self.actual_usd += usd
+                self.by_model[model] = self.by_model.get(model, 0) + 1
+
+    def note_cache_hit(self) -> None:
+        with self._lock:
+            self.cache_hits += 1
 
     def summary(self) -> str:
         return (
@@ -211,7 +221,7 @@ class TFClient:
         key = _cache_key(model, messages, max_tokens, response_format)
         cache_file = self.cache_dir / f"{key}.json"
         if cache_file.exists():
-            self.cost.cache_hits += 1
+            self.cost.note_cache_hit()
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             # Count the cached call at its estimated cost so the meter/extrapolation
             # stays accurate regardless of caching (the FULL run won't be cached).
@@ -260,3 +270,30 @@ class TFClient:
         text = self.chat(model, messages, max_tokens=max_tokens,
                          response_format={"type": "json_object"})
         return parse_json_loose(text)
+
+
+# ---------------------------------------------------------------------------
+# Concurrency helper
+# ---------------------------------------------------------------------------
+def parallel_map(func: Callable[[Any], Any], items: Iterable[Any],
+                 workers: int = 8) -> list:
+    """Apply ``func`` to each item concurrently, preserving input order.
+
+    The LLM layers are I/O-bound (blocking HTTP), so threads give real
+    concurrency despite the GIL. ``func``'s own return values pass through
+    unchanged (including a legitimate ``None`` — e.g. a paraphrase that failed
+    its number guard); only genuine exceptions propagate. ``TFClient`` already
+    retries transient errors internally and caches every response, so a
+    propagated error is a hard failure worth surfacing, and re-running resumes
+    from cache. Falls back to a plain sequential map for tiny/serial inputs.
+    """
+    items = list(items)
+    n = len(items)
+    workers = max(1, min(workers, n))
+    if workers == 1:
+        return [func(x) for x in items]
+    results: list = [None] * n
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for idx, res in zip(range(n), pool.map(func, items)):
+            results[idx] = res
+    return results

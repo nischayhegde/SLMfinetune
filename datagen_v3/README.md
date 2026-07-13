@@ -17,7 +17,7 @@ deterministic mutations), not from an LLM's say-so; only LLM-authored/LLM-edited
 | 3 | `attacks.py` | construction | compositional attack grammar (20 techniques) + hard-ACCEPT adversarials |
 | 3b | `attacks.llm_novel_attacks` | LLM → verified | out-of-taxonomy attacks from the strong model |
 | 4 | `paraphrase.py` | LLM → verified | reword/translate with a number-preservation guard |
-| 5 | `verify.py` | — | 3-vote verification vs `POLICY.md` (LLM-touched only; programmatic spot-checked) |
+| 5 | `verify.py` | — | 3-vote **batched** verification vs `POLICY.md` (LLM-touched only; programmatic spot-checked); any non-unanimous item re-verified in isolation |
 | — | `dedup.py`, `split.py` | — | normalized dedup, group-aware 80/10/10, held-out attack families, leakage guard |
 | — | `push_hf.py` | — | chat + plain JSONL, `stats.json`, private HF push (dry-run in smoke) |
 
@@ -50,29 +50,53 @@ put `HF_TOKEN` in `.env`. `--smoke` always does a dry-run push regardless.
 python -m pytest -q      # all label-critical functions are TDD-tested; includes a planted-leak test
 ```
 
-## Measured smoke economics (2026-07-09, real gateway calls)
+## Economics & speed
+
+Cost is ~all **verification** (3 votes × LLM-touched item); programmatic generation is free. The killer was
+that each vote re-sent the ~1k-token policy rubric to classify one ~20-token item. The current defaults attack
+both cost (batching) and wall-clock (concurrency):
 
 | Metric | Value |
 |---|---|
-| Smoke cost (uncached, measured) | **$1.77** (70 net calls: 58 Opus verify + 12 Haiku paraphrase) |
-| Per LLM-touched example (gross) | **$0.098** |
-| **Projected full-run cost** | **~$1,523** (≈15.5k LLM-touched items) |
-| Smoke dataset | 107 items (41 ACCEPT / 66 REJECT), 0 leakage |
+| Unbatched Opus baseline (measured 2026-07-09) | **$1.77** smoke → **~$1,523** full-run, ~a day sequential |
+| **Current default** (batched ×32 Sonnet-5, 32-way concurrent) | live-validated **~$0.0025/item** (3 votes) → **~$75–170** full run, **< 1 h** wall-clock |
+| Batching | one call classifies `VERIFY_BATCH_SIZE` items, so the rubric is sent once per batch, not per item |
+| Concurrency | paraphrase + verify calls fan out across `MAX_CONCURRENCY` threads — the dominant wall-clock lever |
 | Re-runs | free (disk cache in `.llm_cache/`); the cost meter still reports the true *gross* estimate so the full-run projection stays accurate even when cached |
 
-### Cost drivers & levers (important before `--full`)
+Validated live (128 mixed items, k=3): **12 calls / 18.5 s / $0.32**, all labels correct — versus **390 calls /
+71 s / $2.75** before the batch reliability fix below. Re-run `--smoke` to refresh figures; the smoke's built-in
+full-run estimate runs high because it over-weights the Opus novel-attack fraction relative to full scale.
 
-Cost is dominated by **Opus verification** (3 votes × LLM-touched item). Two knobs in `config.py`:
+### Why VERIFY_BATCH_SIZE is 32, not "as large as possible"
 
-- `VERIFY_COMPACT_POLICY = True` (default, **on**) — sends only the frozen rubric (not the 40 worked
-  examples) to the verifier. Cuts per-call tokens ~7×. Turning it off raises the full-run estimate to
-  **~$4,000**. `POLICY.md` stays the canonical source; the compact rubric is a strict substring.
-- `VERIFY_MODEL = "claude-group/claude-sonnet-5"` — switch verification off Opus onto Sonnet-5 to cut
-  verification cost a further **~5×** (full run → **~$300**) at a small fidelity cost. Left at Opus by
-  default per the "strongest available Claude for verification" spec.
+The ceiling is the model, not cost. Sonnet-5 on this gateway **hard-caps completion at ~2048 tokens** and does
+*elastic* hidden reasoning that expands to fill the token budget. A loose `max_tokens` lets the reasoning slam
+into that cap and truncate the JSON answer to **empty** (measured empty rates: n=64 ~37%, n=48/32 ~12%). Two
+countermeasures in `verify._batch_pass_votes`: (1) a **tight** `max_tokens` (just above the JSON size) suppresses
+the reasoning, and (2) a catastrophically-empty pass is **retried with a fresh cache key** (reasoning is
+stochastic, so a retry almost always lands), driving the effective empty rate to ~nil. Bigger batches sit closer
+to the 2048 cliff *and* barely improve throughput (batched calls are output-bound), so 32 is the sweet spot.
 
-To halve cost again, lower `SCALE["full"]["paraphrase_frac"]` (fewer LLM paraphrases; programmatic volume
-is free).
+### How batched verification stays trustworthy
+
+Batching many *untrusted* items into one prompt reopens a cross-item contamination surface (a malicious item
+trying to flip its neighbours' labels), which matters for an attack-hardened filter. The trust boundary is
+preserved by a **safety net**: any item whose batched votes are not unanimous agreement — including anything that
+came back unparsed/INVALID — is **re-verified solo** (fully isolated, and those re-verifications also run
+concurrently), and the isolated verdict, not the batch's, decides its fate. Each of the 3 passes shuffles item
+order to spread position bias.
+
+### Cost / speed knobs (`config.py`)
+
+- `VERIFY_MODEL = "claude-group/claude-sonnet-5"` (default) — Sonnet-5 verifier. Set to `None` to use Opus
+  (`MODELS["strong"]`) for maximum fidelity at ~5× the verification cost.
+- `MAX_CONCURRENCY = 32` (default) — worker threads for the LLM layers. The main wall-clock lever; lower it if
+  the gateway rate-limits, raise it if it tolerates more.
+- `VERIFY_BATCH_SIZE = 32` (default) — items per verifier call, capped by the 2048-token reliability limit above.
+- `VERIFY_COMPACT_POLICY = True` (default) — sends only the frozen rubric (not the 40 worked examples),
+  ~7× fewer tokens/call. `POLICY.md` stays canonical; the compact rubric is a strict substring.
+- Lower `SCALE["full"]["paraphrase_frac"]` for fewer LLM paraphrases (programmatic volume is free).
 
 ## Label integrity: how disagreements are handled
 

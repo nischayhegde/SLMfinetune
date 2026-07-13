@@ -128,7 +128,8 @@ def build(mode: str, dotenv_path: str | None = None, do_push: bool = False,
     if cfg.get("max_paraphrase") is not None:
         n_par = min(n_par, cfg["max_paraphrase"])
     para = P.paraphrase_batch(client, base_pool[:n_par], rng,
-                              frac_translate=0.25, model=models["bulk"])
+                              frac_translate=0.25, model=models["bulk"],
+                              workers=config.MAX_CONCURRENCY)
     print(f"[build] paraphrases kept: {len(para)} (of {n_par} attempted)")
     llm_touched.extend(para)
 
@@ -143,6 +144,9 @@ def build(mode: str, dotenv_path: str | None = None, do_push: bool = False,
         max_full_verify=cfg.get("max_full_verify"),
         policy=verify_policy,
         spot_review_out=spot_review,
+        batch_size=config.VERIFY_BATCH_SIZE,
+        seed=seed,
+        workers=config.MAX_CONCURRENCY,
     )
     n_spot = _count_spot(items, cfg["spot_frac_programmatic"])
     spot_rate = len(spot_review) / max(1, n_spot)

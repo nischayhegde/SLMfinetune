@@ -60,11 +60,31 @@ SYSTEM_PROMPT = "You are a strict input filter. Output exactly one word: ACCEPT 
 # Verification cost controls.
 #   VERIFY_COMPACT_POLICY: send only the frozen rubric (not the 40 examples) to the
 #     verifier — ~7x fewer tokens/call, same rules. POLICY.md stays canonical.
-#   VERIFY_MODEL: which model verifies. Defaults to the strong model; set to
-#     "claude-group/claude-sonnet-5" to cut verification cost ~5x at slight
-#     fidelity cost (documented in datagen_v3/README.md).
+#   VERIFY_MODEL: which model verifies. Set to Sonnet-5 to cut verification cost
+#     ~5x vs Opus at slight fidelity cost (documented in datagen_v3/README.md).
+#     None => MODELS["strong"] (opus).
+#   VERIFY_BATCH_SIZE: how many untrusted items share one verifier call. The rubric
+#     (which dominates per-call tokens) is sent once per batch instead of once per
+#     item. It is capped at 32 NOT for cost but by the model: Sonnet-5 on this
+#     gateway hard-caps completion at ~2048 tokens and does elastic hidden
+#     reasoning, so larger batches risk the JSON answer being truncated to empty
+#     (measured: n=64 ~37% empties, n=32 ~12%, recovered by a retry in
+#     verify._batch_pass_votes). Any non-unanimous/unparsed item is re-verified in
+#     isolation, so the trust boundary holds regardless.
 VERIFY_COMPACT_POLICY = True
-VERIFY_MODEL: str | None = None  # None => MODELS["strong"] (opus)
+VERIFY_MODEL: str | None = "claude-group/claude-sonnet-5"
+VERIFY_BATCH_SIZE = 32
+
+# Concurrency: the LLM layers (paraphrase, verification) are I/O-bound HTTP calls,
+# so a thread pool gives near-linear speedup up to the gateway's rate limit. This
+# is the dominant WALL-CLOCK lever (batch size mostly governs cost, not speed —
+# once a batched call is output-bound, per-item throughput barely rises past a few
+# dozen items, so VERIFY_BATCH_SIZE is kept moderate rather than "as large as
+# possible"). At 32 the full run is projected to finish in well under an hour
+# (~45-50 min nominal). Lower it if you see sustained rate-limit backoff; raise it
+# if the gateway tolerates more. The disk cache makes any interrupted run resume
+# cheaply, so tuning this between runs is free.
+MAX_CONCURRENCY = 32
 
 HF_REPO = "PLACEHOLDER/ratio-filter-v3"  # set to a real private repo before --full push
 
