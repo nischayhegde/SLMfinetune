@@ -11,6 +11,15 @@ adversarial retraining), exploitable generation channel (classification head, no
 leakage (group-aware splits), shortcut features (minimal pairs + anti-shortcut positives), and label noise
 (one `POLICY.md` constitution used by generator and verifier).
 
+## Live demo and models
+
+- **Live browser demo:** [nishegde/ratio-filter-demo](https://huggingface.co/spaces/nishegde/ratio-filter-demo)
+- **LoRA adapter:** [nishegde/ratio-filter-qwen3-1.7b-lora](https://huggingface.co/nishegde/ratio-filter-qwen3-1.7b-lora)
+- **4-bit ONNX/WebGPU model:** [nishegde/ratio-filter-qwen3-1.7b-onnx](https://huggingface.co/nishegde/ratio-filter-qwen3-1.7b-onnx)
+
+The free Static Space runs inference in the visitor's browser, so prompt text stays local. It requires a
+recent desktop Chrome/Edge with WebGPU and a one-time approximately 1.08 GB model download.
+
 ## Layout
 
 | Path | What |
@@ -18,6 +27,9 @@ leakage (group-aware splits), shortcut features (minimal pairs + anti-shortcut p
 | `POLICY.md` | The frozen ACCEPT/REJECT constitution — single source of truth for generator + verifier. |
 | `datagen_v3/` | Synthetic data-generation pipeline (TrueFoundry Claude gateway → private HF dataset). See `datagen_v3/README.md`. |
 | `colab/train_eval.ipynb` | Colab Pro train / eval / closed-loop red-team notebook. See `colab/README.md`. |
+| `local/` | Local training, inference, Gradio UI, and adversarial-evaluation tools. |
+| `final_lora/` | Published PEFT adapter and tokenizer. |
+| `hf_space/` | Source for the browser-only Hugging Face Static Space. |
 | `docs/superpowers/specs/` | Design spec. `docs/RESULTS_TEMPLATE.md` — results template. |
 | `requirements.txt`, `.env.example` | Deps and secret names (fill `.env`; only `.env.example` is committed). |
 | `Datagen/` | **Legacy, off-limits.** Not read, reused, or imitated. |
@@ -27,7 +39,7 @@ leakage (group-aware splits), shortcut features (minimal pairs + anti-shortcut p
 ```powershell
 pip install -r requirements.txt
 copy .env.example .env          # fill TFY_API_KEY (TFY_URL prefilled; HF_TOKEN only for --full push)
-python -m pytest -q             # 73 tests, all green (labels are TDD-tested; includes a planted-leak test)
+python -m pytest -q             # 99 tests, all green (labels are TDD-tested; includes a planted-leak test)
 python -m datagen_v3.build_dataset --smoke --dotenv .env   # tiny end-to-end (~$2), dry-run push
 ```
 

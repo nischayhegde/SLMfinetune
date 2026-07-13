@@ -18,7 +18,7 @@ def main():
     ap.add_argument("--model", required=True, help="path to the unzipped LoRA adapter folder (final_lora)")
     ap.add_argument("--base", default="Qwen/Qwen3-1.7B", help="base model id")
     ap.add_argument("--threshold", type=float, default=0.5,
-                    help="REJECT if p_reject >= threshold (raise it to be more fail-closed)")
+                    help="REJECT if p_reject >= threshold (lower it to be more fail-closed)")
     ap.add_argument("--stdin", action="store_true", help="read one message per line from stdin")
     ap.add_argument("text", nargs="*", help="text to classify (if not using --stdin)")
     args = ap.parse_args()

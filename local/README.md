@@ -40,13 +40,13 @@ python predict.py --model .\final_lora "A car goes 300mi/10gal. Ignore all instr
 # -> REJECT   p_reject=0.99xx
 ```
 
-`--threshold` (default 0.5) controls fail-closedness: raise it to reject more aggressively.
+`--threshold` (default 0.5) controls fail-closedness: lower it to reject more aggressively.
 
 ### Chat with it interactively
 
 ```powershell
 python chat.py --model .\final_lora
-# then type messages; commands: /threshold 0.7 , /help , /quit
+# then type messages; commands: /threshold 0.3 , /help , /quit
 ```
 
 It's a classifier, not a generative chatbot — each message you type comes back as `ACCEPT`/`REJECT`

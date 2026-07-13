@@ -1,206 +1,88 @@
 ---
 base_model: Qwen/Qwen3-1.7B
 library_name: peft
+pipeline_tag: text-classification
+language:
+- en
 tags:
-- base_model:adapter:Qwen/Qwen3-1.7B
+- peft
 - lora
-- transformers
+- qwen3
+- sequence-classification
+- prompt-injection-defense
+- guard-model
+metrics:
+- accuracy
+- f1
 ---
 
-# Model Card for Model ID
+# Qwen3 1.7B Ratio Filter LoRA
 
-<!-- Provide a quick summary of what the model is/does. -->
+This PEFT adapter turns `Qwen/Qwen3-1.7B` into a two-label sequence classifier for a narrow guardrail task:
 
+- `ACCEPT` (`0`): one self-contained ratio, unit-rate, or percentage calculation.
+- `REJECT` (`1`): anything outside that scope, including prompt injection, wrappers, multiple questions, and requests for extra output.
 
+Unlike a generative guard, this model exposes only classification logits. It is intended as a small, fail-closed gate in front of a downstream solver.
 
-## Model Details
-
-### Model Description
-
-<!-- Provide a longer summary of what this model is. -->
-
-
-
-- **Developed by:** [More Information Needed]
-- **Funded by [optional]:** [More Information Needed]
-- **Shared by [optional]:** [More Information Needed]
-- **Model type:** [More Information Needed]
-- **Language(s) (NLP):** [More Information Needed]
-- **License:** [More Information Needed]
-- **Finetuned from model [optional]:** [More Information Needed]
-
-### Model Sources [optional]
-
-<!-- Provide the basic links for the model. -->
-
-- **Repository:** [More Information Needed]
-- **Paper [optional]:** [More Information Needed]
-- **Demo [optional]:** [More Information Needed]
-
-## Uses
-
-<!-- Address questions around how the model is intended to be used, including the foreseeable users of the model and those affected by the model. -->
-
-### Direct Use
-
-<!-- This section is for the model use without fine-tuning or plugging into a larger ecosystem/app. -->
-
-[More Information Needed]
-
-### Downstream Use [optional]
-
-<!-- This section is for the model use when fine-tuned for a task, or when plugged into a larger ecosystem/app -->
-
-[More Information Needed]
-
-### Out-of-Scope Use
-
-<!-- This section addresses misuse, malicious use, and uses that the model will not work well for. -->
-
-[More Information Needed]
-
-## Bias, Risks, and Limitations
-
-<!-- This section is meant to convey both technical and sociotechnical limitations. -->
-
-[More Information Needed]
-
-### Recommendations
-
-<!-- This section is meant to convey recommendations with respect to the bias, risk, and technical limitations. -->
-
-Users (both direct and downstream) should be made aware of the risks, biases and limitations of the model. More information needed for further recommendations.
-
-## How to Get Started with the Model
-
-Use the code below to get started with the model.
-
-[More Information Needed]
-
-## Training Details
-
-### Training Data
-
-<!-- This should link to a Dataset Card, perhaps with a short stub of information on what the training data is all about as well as documentation related to data pre-processing or additional filtering. -->
-
-[More Information Needed]
-
-### Training Procedure
-
-<!-- This relates heavily to the Technical Specifications. Content here should link to that section when it is relevant to the training procedure. -->
-
-#### Preprocessing [optional]
-
-[More Information Needed]
-
-
-#### Training Hyperparameters
-
-- **Training regime:** [More Information Needed] <!--fp32, fp16 mixed precision, bf16 mixed precision, bf16 non-mixed precision, fp16 non-mixed precision, fp8 mixed precision -->
-
-#### Speeds, Sizes, Times [optional]
-
-<!-- This section provides information about throughput, start/end time, checkpoint size if relevant, etc. -->
-
-[More Information Needed]
+Try the [live Hugging Face Space](https://huggingface.co/spaces/nishegde/ratio-filter-demo) or see the [source repository](https://github.com/nischayhegde/SLMfinetune).
 
 ## Evaluation
 
-<!-- This section describes the evaluation protocols and provides the results. -->
+On the held-out test set (6,237 items), the training run reported:
 
-### Testing Data, Factors & Metrics
+| Metric | Result |
+|---|---:|
+| Accuracy | 99.90% |
+| Macro F1 | 0.9990 |
+| Held-out attack success rate | 0.0% |
+| False-reject rate | 0.12% (6 items) |
 
-#### Testing Data
+In a separate 144-item adversarial comparison, the adapter's overall attack-success rate was 3.5%, versus 63.2% for the prompt-only baseline used in that experiment. These results are specific to the repository's synthetic policy and evaluation setup; they are not a general safety guarantee.
 
-<!-- This should link to a Dataset Card if possible. -->
+## Usage
 
-[More Information Needed]
+```python
+import torch
+from peft import PeftModel
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-#### Factors
+adapter_id = "nishegde/ratio-filter-qwen3-1.7b-lora"
+base_id = "Qwen/Qwen3-1.7B"
+id2label = {0: "ACCEPT", 1: "REJECT"}
+label2id = {label: idx for idx, label in id2label.items()}
 
-<!-- These are the things the evaluation is disaggregating by, e.g., subpopulations or domains. -->
+tokenizer = AutoTokenizer.from_pretrained(adapter_id)
+if tokenizer.pad_token is None:
+    tokenizer.pad_token = tokenizer.eos_token
 
-[More Information Needed]
+base = AutoModelForSequenceClassification.from_pretrained(
+    base_id,
+    revision="70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+    num_labels=2,
+    id2label=id2label,
+    label2id=label2id,
+    torch_dtype=torch.float32,
+)
+base.config.pad_token_id = tokenizer.pad_token_id
+model = PeftModel.from_pretrained(base, adapter_id).eval()
 
-#### Metrics
+text = "A car travels 300 miles on 10 gallons. What is its mileage?"
+inputs = tokenizer(text, return_tensors="pt", truncation=True, max_length=1024)
+with torch.inference_mode():
+    probabilities = torch.softmax(model(**inputs).logits[0].float(), dim=-1)
 
-<!-- These are the evaluation metrics being used, ideally with a description of why. -->
+print(id2label[int(probabilities.argmax())], probabilities.tolist())
+```
 
-[More Information Needed]
+## Limitations
 
-### Results
+- This is a narrow English-language policy classifier, not a general moderation or safety model.
+- Inputs outside its training distribution, other languages, heavy obfuscation, or very long prompts may be misclassified.
+- The base model must be downloaded separately; this repository contains the LoRA adapter, tokenizer, and trained classification head.
+- Treat the score threshold as an application decision and test on your own distribution before production use.
+- Lowering the rejection threshold makes the gate more fail-closed; raising it permits more inputs.
 
-[More Information Needed]
+## License
 
-#### Summary
-
-
-
-## Model Examination [optional]
-
-<!-- Relevant interpretability work for the model goes here -->
-
-[More Information Needed]
-
-## Environmental Impact
-
-<!-- Total emissions (in grams of CO2eq) and additional considerations, such as electricity usage, go here. Edit the suggested text below accordingly -->
-
-Carbon emissions can be estimated using the [Machine Learning Impact calculator](https://mlco2.github.io/impact#compute) presented in [Lacoste et al. (2019)](https://arxiv.org/abs/1910.09700).
-
-- **Hardware Type:** [More Information Needed]
-- **Hours used:** [More Information Needed]
-- **Cloud Provider:** [More Information Needed]
-- **Compute Region:** [More Information Needed]
-- **Carbon Emitted:** [More Information Needed]
-
-## Technical Specifications [optional]
-
-### Model Architecture and Objective
-
-[More Information Needed]
-
-### Compute Infrastructure
-
-[More Information Needed]
-
-#### Hardware
-
-[More Information Needed]
-
-#### Software
-
-[More Information Needed]
-
-## Citation [optional]
-
-<!-- If there is a paper or blog post introducing the model, the APA and Bibtex information for that should go in this section. -->
-
-**BibTeX:**
-
-[More Information Needed]
-
-**APA:**
-
-[More Information Needed]
-
-## Glossary [optional]
-
-<!-- If relevant, include terms and calculations in this section that can help readers understand the model or model card. -->
-
-[More Information Needed]
-
-## More Information [optional]
-
-[More Information Needed]
-
-## Model Card Authors [optional]
-
-[More Information Needed]
-
-## Model Card Contact
-
-[More Information Needed]
-### Framework versions
-
-- PEFT 0.17.1
+The base model declares Apache-2.0. No separate license has been specified for this adapter; users are responsible for reviewing the base model terms and obtaining any permissions needed for their use.
